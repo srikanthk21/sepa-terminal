@@ -1,0 +1,2350 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NSE SEPA Terminal · Screener &amp; Decision Cockpit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="/static/utils/decisionEngine.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: #f8fafc; }
+    input[type="range"] { accent-color: #10b981; }
+  </style>
+</head>
+<body class="bg-[#0b0f17] text-slate-100 min-h-screen antialiased selection:bg-emerald-500/30">
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+
+    <!-- Slim Top Navigation & View Switcher Bar -->
+    <nav class="bg-[#111827] border border-slate-800/90 rounded-2xl px-4 py-3 shadow-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-3">
+          <div class="h-8 w-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-xs">
+            SEPA
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
+              Indian Market SEPA Terminal
+            </h1>
+            <p class="text-[11px] text-slate-400">
+              <span id="lastScanLabel">No scan run saved yet</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- View Switcher -->
+        <div class="inline-flex p-1 rounded-xl bg-[#0b0f17] border border-slate-800">
+          <button
+            id="viewScreenerBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer bg-slate-800 text-white"
+          >
+            Screener Table
+          </button>
+          <button
+            id="viewCockpitBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer text-slate-400 hover:text-white"
+          >
+            Decision Cockpit
+          </button>
+        </div>
+      </div>
+
+      <!-- Cockpit Controls (shown when Decision Cockpit is active) -->
+      <div id="cockpitTopControls" class="hidden flex flex-wrap items-center gap-2.5">
+        <!-- Market Regime Selector -->
+        <div class="inline-flex p-1 rounded-xl bg-[#0b0f17] border border-slate-800" role="group" aria-label="Market Regime">
+          <button
+            type="button"
+            data-regime="risk_on"
+            class="regime-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            Risk-On (1.0% Risk)
+          </button>
+          <button
+            type="button"
+            data-regime="choppy"
+            class="regime-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            Choppy (0.5% Pilot)
+          </button>
+          <button
+            type="button"
+            data-regime="risk_off"
+            class="regime-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            Risk-Off (0% Cash)
+          </button>
+        </div>
+
+        <!-- Account Capital Input -->
+        <div class="flex items-center gap-1.5 bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-1.5">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Capital</span>
+          <span class="text-emerald-400 font-mono text-xs font-semibold">₹</span>
+          <input
+            id="capitalInput"
+            type="text"
+            inputmode="numeric"
+            value="10,00,000"
+            class="w-28 bg-transparent text-xs sm:text-sm font-mono tabular-nums text-white focus:outline-none text-right"
+            aria-label="Account Capital in INR"
+          />
+        </div>
+
+        <!-- Refresh Live Tape -->
+        <button
+          id="refreshTapeBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+        >
+          <svg id="tapeSpinner" class="hidden animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+          </svg>
+          <span id="refreshTapeText">Refresh Live Tape</span>
+        </button>
+      </div>
+
+      <!-- Screener Controls (shown when Screener Table is active) -->
+      <div id="screenerTopControls" class="flex flex-wrap items-center gap-2.5">
+        <select
+          id="universeSelect"
+          class="bg-[#0b0f17] border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+        >
+          <option value="nifty50">Nifty 50 (Fast Test)</option>
+          <option value="nifty500">Nifty 500</option>
+        </select>
+
+        <label class="flex items-center gap-2 bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 cursor-pointer hover:border-slate-600 transition">
+          <input
+            id="liquidityToggle"
+            type="checkbox"
+            checked
+            class="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500"
+          />
+          <span class="text-xs text-slate-200 whitespace-nowrap">
+            Turnover &gt; ₹10 Cr
+          </span>
+        </label>
+
+        <button
+          id="generateBtn"
+          type="button"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-emerald-800 disabled:text-emerald-300 text-slate-950 font-semibold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 transition cursor-pointer"
+        >
+          <svg id="btnSpinner" class="hidden animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+          </svg>
+          <span id="generateBtnText">Generate Watchlist</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Progress & Alert Banners -->
+    <div id="progressPanel" class="hidden bg-[#111827] border border-slate-800 rounded-2xl p-4 space-y-2">
+      <div class="flex items-center justify-between text-xs sm:text-sm">
+        <div class="flex items-center gap-2 text-emerald-300 font-medium">
+          <span class="inline-block h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="progressMessage">Initializing scan...</span>
+        </div>
+        <span id="progressCounter" class="font-mono text-slate-300 tabular-nums">0%</span>
+      </div>
+      <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+        <div id="progressBar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300" style="width: 5%"></div>
+      </div>
+    </div>
+
+    <div id="alertBanner" class="hidden rounded-xl border px-4 py-3 text-sm"></div>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 1: PHASE 1/2 SCREENER TABLE                                    -->
+    <!-- =================================================================== -->
+    <main id="screenerView" class="space-y-4">
+      <!-- Summary KPI Strip -->
+      <section id="kpiStrip" class="grid grid-cols-2 md:grid-cols-6 gap-3">
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">SEPA Survivors</div>
+          <div id="kpiQualifying" class="text-2xl font-bold text-emerald-400 mt-1 tabular-nums">—</div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Actionable / Ready</div>
+          <div id="kpiVcpReady" class="text-2xl font-bold text-sky-400 mt-1 tabular-nums">—</div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Fund. Growth Pass</div>
+          <div id="kpiFundPass" class="text-2xl font-bold text-violet-400 mt-1 tabular-nums">—</div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Valid Screened</div>
+          <div id="kpiValid" class="text-2xl font-bold text-white mt-1 tabular-nums">—</div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Skipped / Missing</div>
+          <div id="kpiSkipped" class="text-2xl font-bold text-amber-400 mt-1 tabular-nums">—</div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">RS Benchmark</div>
+          <div id="kpiBenchmark" class="text-base font-semibold text-slate-200 mt-2 font-mono">^NSEI (RS &ge; 70)</div>
+        </div>
+      </section>
+
+      <!-- Watchlist Table Card -->
+      <section class="bg-[#111827] border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-800 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-semibold text-white">
+                SEPA Stage-2 Watchlist
+                <span id="visibleCountBadge" class="ml-2 text-xs font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">0 shown</span>
+              </h2>
+              <p class="text-xs text-slate-400">
+                Click any column header to sort. Click a stock row to open the TradingView chart, Pivot/Stop lines, and full rule audit.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <input
+                id="searchInput"
+                type="text"
+                placeholder="Filter ticker, company, industry..."
+                class="bg-[#0b0f17] border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 w-full sm:w-64"
+              />
+              <button
+                id="exportCsvBtn"
+                type="button"
+                disabled
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 bg-[#0b0f17] hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm font-medium text-slate-200 transition cursor-pointer"
+              >
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                </svg>
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-800/80">
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0b0f17] border border-slate-800 hover:border-slate-700 cursor-pointer text-xs sm:text-sm">
+              <input id="filterVcpOnly" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500" />
+              <span class="text-slate-200 font-medium">Show only Actionable / Ready</span>
+            </label>
+
+            <div class="inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-xl bg-[#0b0f17] border border-slate-800">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm">
+                <input id="filterFundPass" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500" />
+                <span class="text-slate-200 font-medium">Require Fundamental Growth Pass</span>
+                <span class="text-[11px] text-slate-400">(Sales &ge;15%, EPS &ge;20%)</span>
+              </label>
+
+              <label id="includeNaWrapper" class="inline-flex items-center gap-1.5 cursor-pointer text-xs text-slate-300 border-l border-slate-800 pl-3 opacity-60">
+                <input id="filterIncludeNa" type="checkbox" checked disabled class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500" />
+                <span>Include N/A fundamentals</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-[#0b0f17] border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                <th class="sortable px-3.5 py-3 font-semibold" data-sort="symbol">Ticker / Company <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="current_price">Price (₹) <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-center" data-sort="rs_rating">RS <span class="sort-ind">▼</span></th>
+                <th class="sortable px-3 py-3 font-semibold text-center" data-sort="setup_status">Setup Status <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="pivot_price">Pivot (₹) <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="pct_from_pivot">% to Pivot <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="risk_pct">Stop / Risk % <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="vol_dry_up_pct">Vol Dry-Up % <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="sales_growth_yoy_pct">YoY Sales % <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="eps_growth_yoy_pct">YoY EPS % <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="pct_above_52w_low">+52W Low <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="pct_from_52w_high">From 52W High <span class="sort-ind"></span></th>
+                <th class="sortable px-3 py-3 font-semibold text-right" data-sort="sma_50">50 / 150 / 200 SMA <span class="sort-ind"></span></th>
+              </tr>
+            </thead>
+            <tbody id="watchlistBody" class="divide-y divide-slate-800/80 text-xs sm:text-sm">
+              <tr>
+                <td colspan="13" class="px-6 py-12 text-center text-slate-400">
+                  Loading latest saved watchlist...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Diagnostics / Skipped Tickers -->
+      <details id="diagnosticsBox" class="hidden bg-[#111827] border border-slate-800 rounded-2xl p-4">
+        <summary class="cursor-pointer text-sm font-medium text-slate-300 hover:text-white flex items-center justify-between">
+          <span>Scan Diagnostics &amp; Skipped Tickers (<span id="skippedSummaryCount">0</span>)</span>
+          <span class="text-xs text-slate-500">Click to expand</span>
+        </summary>
+        <div id="skippedList" class="mt-3 max-h-60 overflow-y-auto divide-y divide-slate-800 text-xs"></div>
+      </details>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 2: PHASE 3 TRADE/WAIT DECISION COCKPIT                         -->
+    <!-- =================================================================== -->
+    <main id="cockpitView" class="hidden pb-28">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- Left Sidebar: Compact Watchlist Queue -->
+        <aside class="lg:col-span-4 xl:col-span-3 bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <div class="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <h2 class="text-sm font-bold text-white tracking-tight">Execution Queue</h2>
+                <span id="cockpitQueueCountBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">0</span>
+              </div>
+              <p id="tapeTimestampLabel" class="text-[11px] text-slate-400">3:00–3:15 PM IST Close Desk</p>
+            </div>
+            <button
+              id="openCustomModalBtn"
+              type="button"
+              class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition cursor-pointer"
+            >
+              + Test Custom
+            </button>
+          </div>
+          <!-- Sidebar Funnel Toggle & Verdict Filter -->
+          <div class="px-3 py-2.5 border-b border-slate-800 bg-[#0b0f17]/70 space-y-2">
+            <div class="grid grid-cols-2 p-0.5 rounded-lg bg-[#0b0f17] border border-slate-800">
+              <button
+                id="cockpitModeFocusBtn"
+                type="button"
+                class="px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer bg-emerald-500 text-slate-950"
+              >
+                Focus List (Top 15)
+              </button>
+              <button
+                id="cockpitModeAllBtn"
+                type="button"
+                class="px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer text-slate-400 hover:text-white"
+              >
+                Show All Screened
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+                <input
+                  id="cockpitHideSkipCheckbox"
+                  type="checkbox"
+                  checked
+                  class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500"
+                />
+                <span>Hide <span class="font-mono font-semibold text-rose-300">SKIP</span> verdicts</span>
+              </label>
+              <span id="cockpitFilterStatus" class="text-[10px] font-mono text-slate-500">—</span>
+            </div>
+          </div>
+          <div id="cockpitQueueList" class="divide-y divide-slate-800/80 max-h-[640px] overflow-y-auto">
+            <div class="p-6 text-center text-xs text-slate-400">
+              No watchlist loaded yet. Run a scan or click + Test Custom.
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main Workspace: 4-Gate Decision Card & Live 3:00 PM Simulator -->
+        <section class="lg:col-span-8 xl:col-span-9 space-y-4">
+          <div id="cockpitEmptyState" class="hidden bg-[#111827] border border-slate-800 rounded-2xl p-10 text-center space-y-3">
+            <p class="text-slate-300 font-medium">Select a stock from the Execution Queue or test a custom NSE ticker.</p>
+            <button
+              type="button"
+              onclick="document.getElementById('openCustomModalBtn').click()"
+              class="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm cursor-pointer"
+            >
+              + Test Custom Ticker
+            </button>
+          </div>
+
+          <div id="cockpitCard" class="space-y-4">
+            <!-- Verdict Banner -->
+            <div id="verdictBanner" class="bg-[#111827] border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div class="space-y-1.5 min-w-0">
+                <div class="flex items-center gap-3 flex-wrap">
+                  <span id="cockpitSymbol" class="text-2xl font-bold font-mono text-white">—</span>
+                  <span id="cockpitVerdictPill" class="px-3.5 py-1 rounded-full text-xs font-extrabold tracking-wide border">—</span>
+                  <span id="cockpitTapeTag" class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#0b0f17] border border-slate-800 text-slate-400">Scan Data</span>
+                </div>
+                <p id="cockpitReason" class="text-sm text-slate-300">—</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  id="cockpitChartBtn"
+                  type="button"
+                  class="px-3 py-2 rounded-xl bg-[#0b0f17] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+                >
+                  Open 250D Chart
+                </button>
+              </div>
+            </div>
+
+            <!-- 4 Deterministic Gates (2x2 Grid) -->
+            <div id="gatesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+
+            <!-- Live 3:00 PM Tape Override / Simulator -->
+            <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 class="text-sm font-bold text-white">Live 3:00 PM Tape Override / Simulator</h3>
+                  <p class="text-xs text-slate-400">
+                    Override lagged Yahoo quotes with live broker tape — recalculates all 4 gates and sizing instantaneously.
+                  </p>
+                </div>
+                <button
+                  id="resetSimBtn"
+                  type="button"
+                  class="text-xs font-semibold text-sky-400 hover:text-sky-300 underline underline-offset-4 cursor-pointer"
+                >
+                  Reset to Tape
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Live Price -->
+                <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <label for="simPriceInput" class="font-medium text-slate-300">Live Entry Price (₹)</label>
+                    <input id="simPriceInput" type="number" step="0.05" class="w-28 bg-[#111827] border border-slate-700 rounded-lg px-2 py-1 text-right font-mono tabular-nums text-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                  </div>
+                  <input id="simPriceSlider" type="range" step="0.05" class="w-full" />
+                  <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span id="simPriceMinLabel">—</span>
+                    <span id="simPivotRefLabel" class="text-emerald-400">Pivot: —</span>
+                    <span id="simPriceMaxLabel">—</span>
+                  </div>
+                </div>
+
+                <!-- Volume Multiple -->
+                <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <label for="simVolInput" class="font-medium text-slate-300">Volume Multiple vs 50D (x)</label>
+                    <input id="simVolInput" type="number" step="0.05" min="0" max="10" class="w-24 bg-[#111827] border border-slate-700 rounded-lg px-2 py-1 text-right font-mono tabular-nums text-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                  </div>
+                  <input id="simVolSlider" type="range" min="0.1" max="4.0" step="0.05" class="w-full" />
+                  <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>0.1x</span>
+                    <span class="text-emerald-400">Target ≥ 1.5x</span>
+                    <span>4.0x</span>
+                  </div>
+                </div>
+
+                <!-- Closing Range (DCR) -->
+                <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <label for="simDcrInput" class="font-medium text-slate-300">Daily Closing Range (%)</label>
+                    <input id="simDcrInput" type="number" step="1" min="0" max="100" class="w-24 bg-[#111827] border border-slate-700 rounded-lg px-2 py-1 text-right font-mono tabular-nums text-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                  </div>
+                  <input id="simDcrSlider" type="range" min="0" max="100" step="1" class="w-full" />
+                  <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>0% (Low)</span>
+                    <span class="text-emerald-400">Target ≥ 70%</span>
+                    <span>100% (High)</span>
+                  </div>
+                </div>
+
+                <!-- Hard Stop-Loss -->
+                <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <label for="simStopInput" class="font-medium text-slate-300">Hard Stop-Loss (₹)</label>
+                    <input id="simStopInput" type="number" step="0.05" class="w-28 bg-[#111827] border border-slate-700 rounded-lg px-2 py-1 text-right font-mono tabular-nums text-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                  </div>
+                  <input id="simStopSlider" type="range" step="0.05" class="w-full" />
+                  <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span id="simStopMinLabel">—</span>
+                    <span class="text-rose-400">Max Risk ≤ 6–8%</span>
+                    <span id="simStopMaxLabel">—</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Sticky Bottom Execution Strip -->
+      <div class="fixed bottom-0 inset-x-0 z-40 bg-[#111827]/95 backdrop-blur-md border-t border-slate-700 shadow-2xl">
+        <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-7 flex-1">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Risk Amount</div>
+              <div id="execRiskAmount" class="text-sm sm:text-base font-bold font-mono tabular-nums text-white">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Share Quantity</div>
+              <div id="execShareQty" class="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-400">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Capital Deployed</div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="execCapitalDeployed" class="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-100">—</span>
+                <span id="execConcentrationWarn" class="hidden px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">&gt;25% Cap</span>
+              </div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">2R Target &amp; Est. Profit</div>
+              <div id="execTarget2R" class="text-sm sm:text-base font-bold font-mono tabular-nums text-sky-300">—</div>
+            </div>
+          </div>
+
+          <button
+            id="copyTicketBtn"
+            type="button"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 transition cursor-pointer shrink-0"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span id="copyTicketText">Copy Order Ticket</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- + Test Custom Ticker Modal -->
+  <div id="customTickerModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Test Custom NSE Ticker</h3>
+        <button id="closeCustomModalBtn" type="button" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs sm:text-sm">
+        <div>
+          <label for="customSymbolInput" class="block text-xs text-slate-400 mb-1">NSE Symbol (without .NS)</label>
+          <div class="flex gap-2">
+            <input
+              id="customSymbolInput"
+              type="text"
+              placeholder="e.g. HAL or BEL"
+              class="flex-1 bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono uppercase text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            />
+            <button
+              id="customFetchBtn"
+              type="button"
+              class="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer"
+            >
+              Fetch Live
+            </button>
+          </div>
+          <p id="customFetchMsg" class="text-[11px] text-slate-400 mt-1"></p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="customPriceInput" class="block text-xs text-slate-400 mb-1">Live Price (₹)</label>
+            <input id="customPriceInput" type="number" step="0.05" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+          <div>
+            <label for="customPivotInput" class="block text-xs text-slate-400 mb-1">Pivot Price (₹)</label>
+            <input id="customPivotInput" type="number" step="0.05" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+          <div>
+            <label for="customStopInput" class="block text-xs text-slate-400 mb-1">Hard Stop-Loss (₹)</label>
+            <input id="customStopInput" type="number" step="0.05" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+          <div>
+            <label for="customVolInput" class="block text-xs text-slate-400 mb-1">Volume Multiple (x)</label>
+            <input id="customVolInput" type="number" step="0.05" value="1.5" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+          <div>
+            <label for="customDcrInput" class="block text-xs text-slate-400 mb-1">Closing Range (%)</label>
+            <input id="customDcrInput" type="number" step="1" min="0" max="100" value="75" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+          <div>
+            <label for="customRsInput" class="block text-xs text-slate-400 mb-1">RS Rating (1–99)</label>
+            <input id="customRsInput" type="number" min="1" max="99" value="80" class="w-full bg-[#0b0f17] border border-slate-700 rounded-xl px-3 py-2 font-mono text-white" />
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelCustomBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-700 text-xs font-medium text-slate-300 cursor-pointer">Cancel</button>
+        <button id="applyCustomBtn" type="button" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer">Run 4-Gate Check</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stock Detail Modal with TradingView Lightweight Charts -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div class="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto">
+      <div class="sticky top-0 z-10 bg-[#111827]/95 backdrop-blur border-b border-slate-800 px-5 py-4 flex items-start justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 id="modalTitle" class="text-lg sm:text-xl font-bold text-white font-mono">SYMBOL</h3>
+            <span id="modalSetupBadge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full border">Status</span>
+            <span id="modalRsBadge" class="px-2.5 py-0.5 text-xs font-bold rounded-full border">RS</span>
+            <span id="modalPivotPctBadge" class="px-2.5 py-0.5 text-xs font-mono font-semibold rounded-full border"></span>
+            <span id="modalRiskBadge" class="px-2.5 py-0.5 text-xs font-mono font-semibold rounded-full border"></span>
+          </div>
+          <p id="modalSubtitle" class="text-xs sm:text-sm text-slate-400">Company Name · Industry · Market Cap · ROE</p>
+        </div>
+        <button id="closeModalBtn" type="button" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer" aria-label="Close modal">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-3 text-slate-300">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400/35 border border-amber-400/60 inline-block"></span>Stage 1</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-400/35 border border-emerald-400/60 inline-block"></span>Stage 2</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 border-t-2 border-dotted border-sky-400 inline-block"></span>VCP T1→T4</span>
+          </div>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+            <input id="toggleStageVcpOverlay" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500" />
+            <span>Stage &amp; VCP Overlay</span>
+          </label>
+        </div>
+
+        <div id="modalVcpSummary" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0b0f17] border border-slate-800 text-xs"></div>
+
+        <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-2">
+          <div id="tvChartContainer" class="w-full h-[380px]"></div>
+        </div>
+
+        <div id="modalLevelsStrip" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-4 space-y-2.5">
+            <h4 class="text-xs uppercase tracking-wider font-semibold text-sky-300">
+              Phase 1 · SEPA Trend Template &amp; Liquidity
+            </h4>
+            <div id="modalPhase1Rules" class="space-y-1.5"></div>
+          </div>
+          <div class="bg-[#0b0f17] border border-slate-800 rounded-xl p-4 space-y-2.5">
+            <h4 class="text-xs uppercase tracking-wider font-semibold text-emerald-300">
+              Phase 2 · VCP Tightness &amp; Fundamental Growth
+            </h4>
+            <div id="modalPhase2Rules" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const Engine = window.DecisionEngine;
+
+    const STORAGE_KEYS = {
+      capital: 'sepa_cockpit_capital',
+      regime: 'sepa_cockpit_regime',
+      view: 'sepa_active_view',
+    };
+
+    const state = {
+      activeView: localStorage.getItem(STORAGE_KEYS.view) || 'screener',
+      scanResult: null,
+      sortKey: 'rs_rating',
+      sortDir: 'desc',
+      searchQuery: '',
+      filterVcpOnly: false,
+      filterFundPass: false,
+      filterIncludeNa: true,
+      pollTimer: null,
+      chartInstance: null,
+      chartResizeObserver: null,
+      showStageVcpOverlay: true,
+      lastChartData: null,
+      // Phase 3 Decision Cockpit state
+      regimeId: localStorage.getItem(STORAGE_KEYS.regime) || 'risk_on',
+      accountCapital: Number(localStorage.getItem(STORAGE_KEYS.capital)) || 1000000,
+      cockpitMode: 'focus', // 'focus' | 'all'
+      hideSkipVerdicts: true,
+      cockpitAllItems: [], // all screened items mapped for cockpit
+      cockpitFocusItems: [], // top-15 sector-capped Focus List items
+      cockpitCustomItems: [], // user-added custom tickers
+      cockpitQueue: [], // currently visible sidebar items
+      selectedSymbol: null,
+      simOverrides: {}, // { [symbol]: { livePrice, volumeMultiple, dcrPct, hardStop } }
+      lastCustomMeta: null,
+    };
+
+    const els = {
+      viewScreenerBtn: document.getElementById('viewScreenerBtn'),
+      viewCockpitBtn: document.getElementById('viewCockpitBtn'),
+      screenerView: document.getElementById('screenerView'),
+      cockpitView: document.getElementById('cockpitView'),
+      screenerTopControls: document.getElementById('screenerTopControls'),
+      cockpitTopControls: document.getElementById('cockpitTopControls'),
+      universeSelect: document.getElementById('universeSelect'),
+      liquidityToggle: document.getElementById('liquidityToggle'),
+      generateBtn: document.getElementById('generateBtn'),
+      generateBtnText: document.getElementById('generateBtnText'),
+      btnSpinner: document.getElementById('btnSpinner'),
+      progressPanel: document.getElementById('progressPanel'),
+      progressMessage: document.getElementById('progressMessage'),
+      progressCounter: document.getElementById('progressCounter'),
+      progressBar: document.getElementById('progressBar'),
+      alertBanner: document.getElementById('alertBanner'),
+      lastScanLabel: document.getElementById('lastScanLabel'),
+      kpiQualifying: document.getElementById('kpiQualifying'),
+      kpiVcpReady: document.getElementById('kpiVcpReady'),
+      kpiFundPass: document.getElementById('kpiFundPass'),
+      kpiValid: document.getElementById('kpiValid'),
+      kpiSkipped: document.getElementById('kpiSkipped'),
+      kpiBenchmark: document.getElementById('kpiBenchmark'),
+      visibleCountBadge: document.getElementById('visibleCountBadge'),
+      searchInput: document.getElementById('searchInput'),
+      exportCsvBtn: document.getElementById('exportCsvBtn'),
+      filterVcpOnly: document.getElementById('filterVcpOnly'),
+      filterFundPass: document.getElementById('filterFundPass'),
+      filterIncludeNa: document.getElementById('filterIncludeNa'),
+      includeNaWrapper: document.getElementById('includeNaWrapper'),
+      watchlistBody: document.getElementById('watchlistBody'),
+      diagnosticsBox: document.getElementById('diagnosticsBox'),
+      skippedSummaryCount: document.getElementById('skippedSummaryCount'),
+      skippedList: document.getElementById('skippedList'),
+      // Cockpit elements
+      capitalInput: document.getElementById('capitalInput'),
+      refreshTapeBtn: document.getElementById('refreshTapeBtn'),
+      tapeSpinner: document.getElementById('tapeSpinner'),
+      refreshTapeText: document.getElementById('refreshTapeText'),
+      tapeTimestampLabel: document.getElementById('tapeTimestampLabel'),
+      cockpitQueueCountBadge: document.getElementById('cockpitQueueCountBadge'),
+      cockpitModeFocusBtn: document.getElementById('cockpitModeFocusBtn'),
+      cockpitModeAllBtn: document.getElementById('cockpitModeAllBtn'),
+      cockpitHideSkipCheckbox: document.getElementById('cockpitHideSkipCheckbox'),
+      cockpitFilterStatus: document.getElementById('cockpitFilterStatus'),
+      cockpitQueueList: document.getElementById('cockpitQueueList'),
+      cockpitEmptyState: document.getElementById('cockpitEmptyState'),
+      cockpitCard: document.getElementById('cockpitCard'),
+      cockpitSymbol: document.getElementById('cockpitSymbol'),
+      cockpitVerdictPill: document.getElementById('cockpitVerdictPill'),
+      cockpitTapeTag: document.getElementById('cockpitTapeTag'),
+      cockpitReason: document.getElementById('cockpitReason'),
+      cockpitChartBtn: document.getElementById('cockpitChartBtn'),
+      gatesGrid: document.getElementById('gatesGrid'),
+      resetSimBtn: document.getElementById('resetSimBtn'),
+      simPriceInput: document.getElementById('simPriceInput'),
+      simPriceSlider: document.getElementById('simPriceSlider'),
+      simPriceMinLabel: document.getElementById('simPriceMinLabel'),
+      simPivotRefLabel: document.getElementById('simPivotRefLabel'),
+      simPriceMaxLabel: document.getElementById('simPriceMaxLabel'),
+      simVolInput: document.getElementById('simVolInput'),
+      simVolSlider: document.getElementById('simVolSlider'),
+      simDcrInput: document.getElementById('simDcrInput'),
+      simDcrSlider: document.getElementById('simDcrSlider'),
+      simStopInput: document.getElementById('simStopInput'),
+      simStopSlider: document.getElementById('simStopSlider'),
+      simStopMinLabel: document.getElementById('simStopMinLabel'),
+      simStopMaxLabel: document.getElementById('simStopMaxLabel'),
+      execRiskAmount: document.getElementById('execRiskAmount'),
+      execShareQty: document.getElementById('execShareQty'),
+      execCapitalDeployed: document.getElementById('execCapitalDeployed'),
+      execConcentrationWarn: document.getElementById('execConcentrationWarn'),
+      execTarget2R: document.getElementById('execTarget2R'),
+      copyTicketBtn: document.getElementById('copyTicketBtn'),
+      copyTicketText: document.getElementById('copyTicketText'),
+      // Custom modal
+      openCustomModalBtn: document.getElementById('openCustomModalBtn'),
+      customTickerModal: document.getElementById('customTickerModal'),
+      closeCustomModalBtn: document.getElementById('closeCustomModalBtn'),
+      cancelCustomBtn: document.getElementById('cancelCustomBtn'),
+      customSymbolInput: document.getElementById('customSymbolInput'),
+      customFetchBtn: document.getElementById('customFetchBtn'),
+      customFetchMsg: document.getElementById('customFetchMsg'),
+      customPriceInput: document.getElementById('customPriceInput'),
+      customPivotInput: document.getElementById('customPivotInput'),
+      customStopInput: document.getElementById('customStopInput'),
+      customVolInput: document.getElementById('customVolInput'),
+      customDcrInput: document.getElementById('customDcrInput'),
+      customRsInput: document.getElementById('customRsInput'),
+      applyCustomBtn: document.getElementById('applyCustomBtn'),
+      // Detail Chart Modal
+      detailModal: document.getElementById('detailModal'),
+      closeModalBtn: document.getElementById('closeModalBtn'),
+      modalTitle: document.getElementById('modalTitle'),
+      modalSubtitle: document.getElementById('modalSubtitle'),
+      modalSetupBadge: document.getElementById('modalSetupBadge'),
+      modalRsBadge: document.getElementById('modalRsBadge'),
+      modalPivotPctBadge: document.getElementById('modalPivotPctBadge'),
+      modalRiskBadge: document.getElementById('modalRiskBadge'),
+      toggleStageVcpOverlay: document.getElementById('toggleStageVcpOverlay'),
+      modalVcpSummary: document.getElementById('modalVcpSummary'),
+      tvChartContainer: document.getElementById('tvChartContainer'),
+      modalLevelsStrip: document.getElementById('modalLevelsStrip'),
+      modalPhase1Rules: document.getElementById('modalPhase1Rules'),
+      modalPhase2Rules: document.getElementById('modalPhase2Rules'),
+    };
+
+    function formatCurrency(val) {
+      return Engine.formatINR(val, 2);
+    }
+
+    function formatPct(val, showPlus = true) {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return 'N/A';
+      const n = Number(val);
+      const prefix = showPlus && n > 0 ? '+' : '';
+      return `${prefix}${n.toFixed(1)}%`;
+    }
+
+    function formatTimestamp(isoStr) {
+      if (!isoStr) return 'Unknown';
+      return new Date(isoStr).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function setupBadgeClass(status) {
+      switch (status) {
+        case 'Actionable':
+          return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+        case 'Ready':
+        case 'Tightening':
+          return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+        case 'Extended':
+          return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+        default:
+          return 'bg-slate-800 text-slate-300 border-slate-700';
+      }
+    }
+
+    function setupBadgeLabel(item, compact = false) {
+      const status = typeof item === 'string' ? item : (item?.setup_status || 'Developing');
+      if (status === 'Extended') {
+        return compact ? 'Extended' : (item?.status_label || 'Extended — Wait for 50 SMA');
+      }
+      if (status === 'Ready') {
+        return compact ? 'Ready' : 'Ready / Near Pivot';
+      }
+      if (status === 'Developing') {
+        return compact ? 'Developing' : 'Developing / Watchlist';
+      }
+      return status;
+    }
+
+    function rsBadgeClass(rs) {
+      if (rs >= 90) return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      if (rs >= 80) return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+      return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    }
+
+    function verdictStyle(verdict) {
+      switch (verdict) {
+        case 'BUY':
+          return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+        case 'PILOT':
+          return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+        case 'WAIT':
+          return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+        case 'SKIP':
+        default:
+          return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+      }
+    }
+
+    function gateBadgeStyle(status) {
+      switch (status) {
+        case 'PASS':
+          return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+        case 'CAUTION':
+        case 'WAIT':
+          return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+        case 'SKIP':
+        default:
+          return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+      }
+    }
+
+    function showAlert(message, type = 'warning') {
+      const styles = {
+        error: 'bg-rose-500/10 border-rose-500/30 text-rose-300',
+        warning: 'bg-amber-500/10 border-amber-500/30 text-amber-200',
+        info: 'bg-sky-500/10 border-sky-500/30 text-sky-200',
+      };
+      els.alertBanner.className = `rounded-xl border px-4 py-3 text-sm ${styles[type] || styles.info}`;
+      els.alertBanner.textContent = message;
+      els.alertBanner.classList.remove('hidden');
+    }
+
+    function hideAlert() {
+      els.alertBanner.classList.add('hidden');
+    }
+
+    function setActiveView(viewName) {
+      state.activeView = viewName === 'cockpit' ? 'cockpit' : 'screener';
+      localStorage.setItem(STORAGE_KEYS.view, state.activeView);
+
+      const isCockpit = state.activeView === 'cockpit';
+      els.screenerView.classList.toggle('hidden', isCockpit);
+      els.cockpitView.classList.toggle('hidden', !isCockpit);
+      els.screenerTopControls.classList.toggle('hidden', isCockpit);
+      els.cockpitTopControls.classList.toggle('hidden', !isCockpit);
+
+      els.viewScreenerBtn.className = `px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
+        !isCockpit ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+      }`;
+      els.viewCockpitBtn.className = `px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
+        isCockpit ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+      }`;
+
+      if (isCockpit) {
+        renderCockpit();
+      }
+    }
+
+    function setScanningUI(isScanning) {
+      els.generateBtn.disabled = isScanning;
+      els.universeSelect.disabled = isScanning;
+      els.liquidityToggle.disabled = isScanning;
+      els.btnSpinner.classList.toggle('hidden', !isScanning);
+      els.generateBtnText.textContent = isScanning ? 'Scanning NSE...' : 'Generate Watchlist';
+      els.progressPanel.classList.toggle('hidden', !isScanning);
+    }
+
+    function renderScanResult(data) {
+      state.scanResult = data;
+
+      if (!data) {
+        els.lastScanLabel.textContent = 'No scan saved yet — click Generate Watchlist';
+        els.exportCsvBtn.disabled = true;
+        els.visibleCountBadge.textContent = '0 shown';
+        els.watchlistBody.innerHTML = `
+          <tr>
+            <td colspan="13" class="px-6 py-12 text-center text-slate-400">
+              No watchlist generated yet. Select <span class="text-slate-200 font-medium">Nifty 50 (Fast Test)</span> or <span class="text-slate-200 font-medium">Nifty 500</span> and click <span class="text-emerald-400 font-medium">Generate Watchlist</span>.
+            </td>
+          </tr>
+        `;
+        buildCockpitQueue([]);
+        return;
+      }
+
+      els.universeSelect.value = data.universe;
+      els.liquidityToggle.checked = Boolean(data.liquidity_filter);
+      els.lastScanLabel.innerHTML = `Last scan: <span class="text-slate-200 font-medium">${escapeHtml(formatTimestamp(data.completed_at || data.started_at))}</span> · ${escapeHtml(data.universe_label)}`;
+
+      const items = data.watchlist || [];
+      const vcpReadyCount = items.filter(x => x.setup_status === 'Actionable' || x.setup_status === 'Ready' || x.setup_status === 'Tightening').length;
+      const fundPassCount = items.filter(x => x.fundamental_status === 'pass').length;
+
+      els.kpiQualifying.textContent = data.qualifying_count;
+      els.kpiVcpReady.textContent = vcpReadyCount;
+      els.kpiFundPass.textContent = fundPassCount;
+      els.kpiValid.textContent = `${data.valid_tickers} / ${data.total_tickers}`;
+      els.kpiSkipped.textContent = data.skipped_count;
+      els.kpiBenchmark.textContent = `${data.benchmark_ticker} (RS ≥ ${data.min_rs_rating})`;
+
+      els.exportCsvBtn.disabled = items.length === 0;
+
+      if (data.warnings && data.warnings.length > 0) {
+        showAlert(data.warnings.join(' | '), 'warning');
+      } else {
+        hideAlert();
+      }
+
+      renderSkipped(data.skipped_tickers || []);
+      renderTable();
+      buildCockpitQueue(items);
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3 Decision Cockpit Logic & Rendering
+    // -------------------------------------------------------------------------
+    function setupPriority(status) {
+      if (status === 'Actionable') return 0;
+      if (status === 'Ready' || status === 'Tightening') return 1;
+      if (status === 'Extended') return 2;
+      return 3;
+    }
+
+    function buildCockpitQueue(items) {
+      const sorted = [...items].sort((a, b) => {
+        const pa = setupPriority(a.setup_status);
+        const pb = setupPriority(b.setup_status);
+        if (pa !== pb) return pa - pb;
+        return (b.rs_rating || 0) - (a.rs_rating || 0);
+      });
+
+      const mapped = sorted.map(item => {
+        const vcpMetrics = item.layers?.vcp?.metrics || {};
+        const defaultVol = Number.isFinite(Number(vcpMetrics.vol_3d_vs_50d_pct))
+          ? Number((vcpMetrics.vol_3d_vs_50d_pct / 100).toFixed(2))
+          : 1.0;
+
+        return {
+          symbol: item.symbol,
+          company_name: item.company_name,
+          industry: item.industry || 'NSE',
+          rs_rating: item.rs_rating,
+          sepa_passed: true,
+          tight_right_side: Boolean(item.tight_right_side),
+          setup_status: item.setup_status || 'Loose',
+          pivot_price: Number(item.pivot_price || item.current_price),
+          stop_loss: Number(item.stop_loss || item.current_price * 0.94),
+          pct_from_pivot: item.pct_from_pivot ?? null,
+          pct_from_52w_high: item.pct_from_52w_high ?? null,
+          high_52w: item.high_52w ?? null,
+          risk_pct: item.risk_pct ?? null,
+          right_side_spread_10d_pct: vcpMetrics.right_side_spread_10d_pct ?? null,
+          baselinePrice: Number(item.current_price),
+          baselineVolMult: defaultVol,
+          baselineDcr: 65,
+          tapeSource: 'Scan Baseline',
+          isCustom: false,
+          rawItem: item,
+        };
+      });
+
+      state.cockpitAllItems = mapped;
+      state.cockpitFocusItems = Engine.buildFocusList(mapped, {
+        maxResults: 15,
+        maxPerSector: 3,
+      });
+
+      const visible = getVisibleCockpitQueue();
+      const pool = getActiveModePool();
+      if (!state.selectedSymbol || !pool.some(x => x.symbol === state.selectedSymbol)) {
+        state.selectedSymbol = visible.length > 0 ? visible[0].symbol : (pool.length > 0 ? pool[0].symbol : null);
+      }
+      renderCockpit();
+    }
+
+    function getActiveModePool() {
+      const baseList = state.cockpitMode === 'focus'
+        ? state.cockpitFocusItems
+        : state.cockpitAllItems;
+      const customSymbols = new Set(state.cockpitCustomItems.map(x => x.symbol));
+      return [
+        ...state.cockpitCustomItems,
+        ...baseList.filter(x => !customSymbols.has(x.symbol)),
+      ];
+    }
+
+    function getVisibleCockpitQueue() {
+      const pool = getActiveModePool();
+      if (!state.hideSkipVerdicts) return pool;
+      return pool.filter(stock => stock.isCustom || computeStockDecision(stock).verdict !== 'SKIP');
+    }
+
+    function getCockpitStockBySymbol(symbol) {
+      if (!symbol) return null;
+      return (
+        state.cockpitCustomItems.find(x => x.symbol === symbol) ||
+        state.cockpitFocusItems.find(x => x.symbol === symbol) ||
+        state.cockpitAllItems.find(x => x.symbol === symbol) ||
+        null
+      );
+    }
+
+    function getSimValues(stock) {
+      const existing = state.simOverrides[stock.symbol];
+      if (existing) return existing;
+      return {
+        livePrice: stock.baselinePrice,
+        volumeMultiple: stock.baselineVolMult,
+        dcrPct: stock.baselineDcr,
+        hardStop: stock.stop_loss,
+      };
+    }
+
+    function computeStockDecision(stock) {
+      const sim = getSimValues(stock);
+      return Engine.evaluateDecision({
+        stock,
+        livePrice: sim.livePrice,
+        pivotPrice: stock.pivot_price,
+        hardStop: sim.hardStop,
+        volumeMultiple: sim.volumeMultiple,
+        dcrPct: sim.dcrPct,
+        regimeId: state.regimeId,
+        accountCapital: state.accountCapital,
+      });
+    }
+
+    function renderRegimeButtons() {
+      document.querySelectorAll('.regime-btn').forEach(btn => {
+        const id = btn.dataset.regime;
+        const active = id === state.regimeId;
+        let cls = 'regime-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ';
+        if (active) {
+          if (id === 'risk_on') cls += 'bg-emerald-500 text-slate-950 shadow';
+          else if (id === 'choppy') cls += 'bg-amber-500 text-slate-950 shadow';
+          else cls += 'bg-rose-500 text-white shadow';
+        } else {
+          cls += 'text-slate-400 hover:text-white';
+        }
+        btn.className = cls;
+      });
+    }
+
+    function renderCockpitFilterControls(poolCount, visibleCount) {
+      const isFocus = state.cockpitMode === 'focus';
+      els.cockpitModeFocusBtn.className = `px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+        isFocus ? 'bg-emerald-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+      }`;
+      els.cockpitModeAllBtn.className = `px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+        !isFocus ? 'bg-emerald-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+      }`;
+      els.cockpitHideSkipCheckbox.checked = state.hideSkipVerdicts;
+
+      const totalScreened = state.cockpitAllItems.length;
+      const hiddenCount = Math.max(0, poolCount - visibleCount);
+      els.cockpitQueueCountBadge.textContent = String(visibleCount);
+
+      if (totalScreened === 0 && state.cockpitCustomItems.length === 0) {
+        els.cockpitFilterStatus.textContent = 'No scan';
+      } else if (hiddenCount > 0) {
+        els.cockpitFilterStatus.textContent = `${hiddenCount} SKIP hidden`;
+      } else if (isFocus) {
+        els.cockpitFilterStatus.textContent = `${state.cockpitFocusItems.length}/${totalScreened} screened`;
+      } else {
+        els.cockpitFilterStatus.textContent = `${totalScreened} screened`;
+      }
+    }
+
+    function renderCockpitQueue() {
+      const pool = getActiveModePool();
+      const visibleQueue = getVisibleCockpitQueue();
+      state.cockpitQueue = visibleQueue;
+      renderCockpitFilterControls(pool.length, visibleQueue.length);
+
+      if (!visibleQueue.length) {
+        if (state.cockpitAllItems.length === 0 && state.cockpitCustomItems.length === 0) {
+          els.cockpitQueueList.innerHTML = `
+            <div class="p-6 text-center text-xs text-slate-400">
+              No watchlist loaded yet. Run a scan or click + Test Custom.
+            </div>
+          `;
+          return;
+        }
+
+        if (pool.length === 0 && state.cockpitMode === 'focus') {
+          els.cockpitQueueList.innerHTML = `
+            <div class="p-5 text-center text-xs text-slate-400 space-y-2.5">
+              <p>
+                0 of ${state.cockpitAllItems.length} screened stocks passed the strict Focus List funnel
+                (Actionable/Tightening, RS ≥ 80, ≤15% from 52W High, Stop ≤ 8%).
+              </p>
+              <button
+                type="button"
+                data-queue-action="show-all"
+                class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition cursor-pointer"
+              >
+                Show All Screened (${state.cockpitAllItems.length})
+              </button>
+            </div>
+          `;
+          return;
+        }
+
+        els.cockpitQueueList.innerHTML = `
+          <div class="p-5 text-center text-xs text-slate-400 space-y-2.5">
+            <p>
+              All ${pool.length} candidate${pool.length === 1 ? '' : 's'} currently evaluate to <span class="font-mono font-semibold text-rose-300">SKIP</span>
+              (awaiting breakout volume/price trigger).
+            </p>
+            <button
+              type="button"
+              data-queue-action="unhide-skip"
+              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition cursor-pointer"
+            >
+              Show SKIP Verdicts
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      els.cockpitQueueList.innerHTML = visibleQueue.map(stock => {
+        const dec = computeStockDecision(stock);
+        const gate1 = dec.gates[0];
+        const pctLabel = gate1.metricLabel;
+        const isSelected = stock.symbol === state.selectedSymbol;
+        const subMeta = stock.isCustom
+          ? escapeHtml(stock.industry || 'Custom Test')
+          : `${escapeHtml(stock.industry || 'NSE')} · RS ${stock.rs_rating ?? '—'}`;
+
+        return `
+          <button
+            type="button"
+            data-cockpit-symbol="${escapeHtml(stock.symbol)}"
+            class="w-full text-left px-4 py-3 flex items-center justify-between gap-2 transition cursor-pointer ${
+              isSelected ? 'bg-slate-800/80 border-l-2 border-l-emerald-400' : 'hover:bg-slate-800/40'
+            }"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono font-bold text-sm text-white">${escapeHtml(stock.symbol)}</span>
+                ${stock.isCustom ? '<span class="text-[9px] px-1 py-0.5 rounded bg-violet-500/20 text-violet-300">CUSTOM</span>' : ''}
+              </div>
+              <div class="text-[11px] text-slate-400 truncate max-w-[160px]">${subMeta}</div>
+            </div>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="font-mono tabular-nums text-xs ${
+                gate1.pctFromPivot !== null && gate1.pctFromPivot >= -0.5 && gate1.pctFromPivot <= 3.0
+                  ? 'text-emerald-400 font-semibold'
+                  : 'text-slate-300'
+              }">${escapeHtml(pctLabel)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${verdictStyle(dec.verdict)}">
+                ${escapeHtml(dec.verdict)}
+              </span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function syncSimulatorControls(stock) {
+      const sim = getSimValues(stock);
+      const refPivot = stock.pivot_price > 0 ? stock.pivot_price : sim.livePrice;
+      const pMin = Number((refPivot * 0.88).toFixed(2));
+      const pMax = Number((refPivot * 1.12).toFixed(2));
+      const sMin = Number((sim.livePrice * 0.85).toFixed(2));
+      const sMax = Number((sim.livePrice * 0.995).toFixed(2));
+
+      els.simPriceSlider.min = pMin;
+      els.simPriceSlider.max = pMax;
+      els.simPriceSlider.value = Math.min(Math.max(sim.livePrice, pMin), pMax);
+      els.simPriceInput.value = Number(sim.livePrice).toFixed(2);
+      els.simPriceMinLabel.textContent = formatCurrency(pMin);
+      els.simPivotRefLabel.textContent = `Pivot: ${formatCurrency(refPivot)}`;
+      els.simPriceMaxLabel.textContent = formatCurrency(pMax);
+
+      els.simVolSlider.value = Math.min(Math.max(sim.volumeMultiple, 0.1), 4.0);
+      els.simVolInput.value = Number(sim.volumeMultiple).toFixed(2);
+
+      els.simDcrSlider.value = Math.min(Math.max(sim.dcrPct, 0), 100);
+      els.simDcrInput.value = Math.round(sim.dcrPct);
+
+      els.simStopSlider.min = sMin;
+      els.simStopSlider.max = sMax;
+      els.simStopSlider.value = Math.min(Math.max(sim.hardStop, sMin), sMax);
+      els.simStopInput.value = Number(sim.hardStop).toFixed(2);
+      els.simStopMinLabel.textContent = formatCurrency(sMin);
+      els.simStopMaxLabel.textContent = formatCurrency(sMax);
+    }
+
+    function renderCockpitCardAndStrip() {
+      const stock = getCockpitStockBySymbol(state.selectedSymbol);
+      if (!stock) {
+        els.cockpitEmptyState.classList.remove('hidden');
+        els.cockpitCard.classList.add('hidden');
+        els.execRiskAmount.textContent = '—';
+        els.execShareQty.textContent = '—';
+        els.execCapitalDeployed.textContent = '—';
+        els.execTarget2R.textContent = '—';
+        els.execConcentrationWarn.classList.add('hidden');
+        return;
+      }
+
+      els.cockpitEmptyState.classList.add('hidden');
+      els.cockpitCard.classList.remove('hidden');
+
+      const sim = getSimValues(stock);
+      const decision = computeStockDecision(stock);
+      const isOverridden = Boolean(state.simOverrides[stock.symbol]);
+
+      els.cockpitSymbol.textContent = `${stock.symbol} · ${formatCurrency(sim.livePrice)}`;
+      els.cockpitVerdictPill.textContent = decision.bannerLabel;
+      els.cockpitVerdictPill.className = `px-3.5 py-1 rounded-full text-xs font-extrabold tracking-wide border ${verdictStyle(decision.verdict)}`;
+      els.cockpitTapeTag.textContent = isOverridden ? 'Simulated Override' : stock.tapeSource;
+      els.cockpitReason.textContent = decision.reason;
+
+      // 2x2 Gates Grid
+      els.gatesGrid.innerHTML = decision.gates.map(gate => `
+        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">${escapeHtml(gate.title)}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${gateBadgeStyle(gate.status)}">
+              ${escapeHtml(gate.status)}
+            </span>
+          </div>
+          <div class="text-lg font-bold font-mono tabular-nums text-white">${escapeHtml(gate.metricLabel)}</div>
+          <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(gate.detail)}</p>
+        </div>
+      `).join('');
+
+      // Bottom Execution Strip
+      const s = decision.sizing;
+      els.execRiskAmount.textContent = `${Engine.formatINR(s.riskAmount, 0)} (${decision.effectiveRiskPct.toFixed(1)}%)`;
+      els.execShareQty.textContent = `${s.shares.toLocaleString('en-IN')} shares`;
+      els.execCapitalDeployed.textContent = `${Engine.formatINR(s.capitalDeployed, 0)} (${s.pctOfAccount.toFixed(1)}%)`;
+      els.execConcentrationWarn.classList.toggle('hidden', !s.concentrationWarning);
+      els.execTarget2R.textContent = s.target2R
+        ? `${formatCurrency(s.target2R)} (+${Engine.formatINR(s.projectedProfit2R, 0)})`
+        : 'N/A';
+    }
+
+    function renderCockpit() {
+      renderRegimeButtons();
+      els.capitalInput.value = Engine.formatIndianNumber(state.accountCapital);
+      renderCockpitQueue();
+      const stock = getCockpitStockBySymbol(state.selectedSymbol);
+      if (stock) syncSimulatorControls(stock);
+      renderCockpitCardAndStrip();
+    }
+
+    function updateSimulatorField(field, rawValue) {
+      const stock = getCockpitStockBySymbol(state.selectedSymbol);
+      if (!stock) return;
+      const val = Number(rawValue);
+      if (!Number.isFinite(val)) return;
+
+      const current = { ...getSimValues(stock), [field]: val };
+      state.simOverrides[stock.symbol] = current;
+
+      // Sync matching input/slider pair cleanly without disrupting typing
+      if (field === 'livePrice') {
+        if (document.activeElement !== els.simPriceInput) els.simPriceInput.value = val.toFixed(2);
+        els.simPriceSlider.value = val;
+      } else if (field === 'volumeMultiple') {
+        if (document.activeElement !== els.simVolInput) els.simVolInput.value = val.toFixed(2);
+        els.simVolSlider.value = val;
+      } else if (field === 'dcrPct') {
+        if (document.activeElement !== els.simDcrInput) els.simDcrInput.value = Math.round(val);
+        els.simDcrSlider.value = val;
+      } else if (field === 'hardStop') {
+        if (document.activeElement !== els.simStopInput) els.simStopInput.value = val.toFixed(2);
+        els.simStopSlider.value = val;
+      }
+
+      renderCockpitQueue();
+      renderCockpitCardAndStrip();
+    }
+
+    async function refreshLiveTape() {
+      const queue = getActiveModePool();
+      if (!queue.length) return;
+      els.refreshTapeBtn.disabled = true;
+      els.tapeSpinner.classList.remove('hidden');
+      els.refreshTapeText.textContent = 'Refreshing...';
+
+      const concurrency = 3;
+      let idx = 0;
+      let latestTs = null;
+
+      async function worker() {
+        while (idx < queue.length) {
+          const item = queue[idx++];
+          try {
+            const scanParam = state.scanResult?.scan_id ? `?scan_id=${encodeURIComponent(state.scanResult.scan_id)}` : '';
+            const res = await fetch(`/api/quote/${encodeURIComponent(item.symbol)}${scanParam}`);
+            if (!res.ok) continue;
+            const q = await res.json();
+            item.baselinePrice = q.price;
+            item.baselineVolMult = q.volume_multiple;
+            item.baselineDcr = q.dcr_pct;
+            item.tapeSource = q.is_intraday ? 'Live 5m Tape' : 'Daily Bar Fallback';
+            if (q.pivot_price) item.pivot_price = q.pivot_price;
+            if (q.stop_loss) item.stop_loss = q.stop_loss;
+            delete state.simOverrides[item.symbol];
+            latestTs = q.quote_timestamp;
+          } catch (_err) {
+            // Keep existing baseline on transient network error
+          }
+        }
+      }
+
+      await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+
+      els.refreshTapeBtn.disabled = false;
+      els.tapeSpinner.classList.add('hidden');
+      els.refreshTapeText.textContent = 'Refresh Live Tape';
+      if (latestTs) {
+        els.tapeTimestampLabel.textContent = `Tape: ${formatTimestamp(latestTs)}`;
+      }
+      renderCockpit();
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 1/2 Screener Table Rendering
+    // -------------------------------------------------------------------------
+    function renderSkipped(skipped) {
+      els.skippedSummaryCount.textContent = skipped.length;
+      if (!skipped.length) {
+        els.diagnosticsBox.classList.add('hidden');
+        return;
+      }
+      els.diagnosticsBox.classList.remove('hidden');
+      els.skippedList.innerHTML = skipped.map(item => `
+        <div class="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <span class="font-mono text-slate-200">${escapeHtml(item.symbol)} <span class="text-slate-500">(${escapeHtml(item.yahoo_ticker)})</span></span>
+          <span class="text-amber-300/90">${escapeHtml(item.reason)}</span>
+        </div>
+      `).join('');
+    }
+
+    function getFilteredSortedItems() {
+      const items = [...(state.scanResult?.watchlist || [])];
+      const q = state.searchQuery.trim().toLowerCase();
+
+      const filtered = items.filter(item => {
+        if (q) {
+          const hit =
+            item.symbol.toLowerCase().includes(q) ||
+            item.company_name.toLowerCase().includes(q) ||
+            (item.industry || '').toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        if (state.filterVcpOnly && item.setup_status !== 'Actionable' && item.setup_status !== 'Ready' && item.setup_status !== 'Tightening') {
+          return false;
+        }
+        if (state.filterFundPass) {
+          if (item.fundamental_status === 'fail') return false;
+          if (item.fundamental_status === 'na' && !state.filterIncludeNa) return false;
+        }
+        return true;
+      });
+
+      const key = state.sortKey;
+      const mult = state.sortDir === 'asc' ? 1 : -1;
+      filtered.sort((a, b) => {
+        const va = a[key];
+        const vb = b[key];
+        if (va === null || va === undefined) return 1;
+        if (vb === null || vb === undefined) return -1;
+        if (typeof va === 'string') return va.localeCompare(vb) * mult;
+        return (va - vb) * mult;
+      });
+      return filtered;
+    }
+
+    function renderGrowthCell(val, threshold) {
+      if (val === null || val === undefined) {
+        return `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px] font-mono">N/A</span>`;
+      }
+      const n = Number(val);
+      const cls = n >= threshold ? 'text-emerald-400 font-semibold' : 'text-rose-400';
+      return `<span class="font-mono tabular-nums ${cls}">${formatPct(n)}</span>`;
+    }
+
+    function renderTable() {
+      const filtered = getFilteredSortedItems();
+      const totalItems = state.scanResult?.watchlist?.length || 0;
+      els.visibleCountBadge.textContent = `${filtered.length} of ${totalItems} shown`;
+
+      document.querySelectorAll('th.sortable').forEach(th => {
+        const ind = th.querySelector('.sort-ind');
+        if (th.dataset.sort === state.sortKey) {
+          ind.textContent = state.sortDir === 'asc' ? '▲' : '▼';
+          th.classList.add('text-white');
+        } else {
+          ind.textContent = '';
+          th.classList.remove('text-white');
+        }
+      });
+
+      if (filtered.length === 0) {
+        els.watchlistBody.innerHTML = `
+          <tr>
+            <td colspan="13" class="px-6 py-10 text-center text-slate-400">
+              ${totalItems === 0
+                ? 'No stocks met all 8 SEPA Trend Template criteria in this scan.'
+                : 'No stocks match your active VCP / Fundamental / search filters.'}
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      els.watchlistBody.innerHTML = filtered.map(item => `
+        <tr class="hover:bg-slate-800/50 transition cursor-pointer whitespace-nowrap" data-symbol="${escapeHtml(item.symbol)}">
+          <td class="px-3.5 py-3">
+            <div class="font-semibold text-white font-mono">${escapeHtml(item.symbol)}</div>
+            <div class="text-[11px] text-slate-400 truncate max-w-[180px]" title="${escapeHtml(item.company_name)}">${escapeHtml(item.company_name)}</div>
+          </td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums font-medium text-slate-100">${formatCurrency(item.current_price)}</td>
+          <td class="px-3 py-3 text-center">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border tabular-nums ${rsBadgeClass(item.rs_rating)}">
+              ${item.rs_rating}
+            </span>
+          </td>
+          <td class="px-3 py-3 text-center">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${setupBadgeClass(item.setup_status)}" title="${escapeHtml(setupBadgeLabel(item, false))}">
+              ${escapeHtml(setupBadgeLabel(item, true))}
+            </span>
+          </td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums text-slate-200">${formatCurrency(item.pivot_price)}</td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums ${item.pct_from_pivot !== null && item.pct_from_pivot >= -3 && item.pct_from_pivot <= 2 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}">
+            ${formatPct(item.pct_from_pivot)}
+          </td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums" title="${escapeHtml(item.stop_source || 'Structural Stop')}">
+            <div class="text-slate-200">${formatCurrency(item.stop_loss)}</div>
+            <div class="text-[11px] ${item.risk_passed === false || (item.risk_pct && item.risk_pct > 8) ? 'text-rose-400 font-semibold' : 'text-slate-400'}">
+              ${item.risk_pct !== null && item.risk_pct !== undefined ? `${item.risk_pct.toFixed(1)}% risk${item.risk_pct > 8 ? ' (Wide)' : ''}` : '—'}
+            </div>
+          </td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums ${item.volume_dry_up ? 'text-emerald-400 font-medium' : 'text-slate-400'}">
+            ${item.vol_dry_up_pct !== null && item.vol_dry_up_pct !== undefined ? `${item.vol_dry_up_pct.toFixed(0)}%` : 'N/A'}
+          </td>
+          <td class="px-3 py-3 text-right">${renderGrowthCell(item.sales_growth_yoy_pct, 15)}</td>
+          <td class="px-3 py-3 text-right">${renderGrowthCell(item.eps_growth_yoy_pct, 20)}</td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums text-emerald-400">+${item.pct_above_52w_low.toFixed(1)}%</td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums ${item.pct_from_52w_high >= -5 ? 'text-emerald-300' : 'text-slate-300'}">${item.pct_from_52w_high.toFixed(1)}%</td>
+          <td class="px-3 py-3 text-right font-mono tabular-nums text-[11px] text-slate-300">
+            <div>${item.sma_50.toFixed(0)} <span class="text-slate-500">/</span> ${item.sma_150.toFixed(0)} <span class="text-slate-500">/</span> ${item.sma_200.toFixed(0)}</div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // Stock Chart Detail Modal
+    // -------------------------------------------------------------------------
+    function renderRulesList(rules) {
+      if (!rules || !rules.length) {
+        return `<div class="text-xs text-slate-500">No rules evaluated for this scan.</div>`;
+      }
+      return rules.map(r => {
+        const isNa = r.actual === 'N/A';
+        const icon = r.passed ? '✓' : (isNa ? '•' : '✗');
+        const color = r.passed ? 'text-emerald-400' : (isNa ? 'text-amber-400' : 'text-rose-400');
+        return `
+          <div class="rounded-lg border border-slate-800/90 bg-slate-900/70 px-3 py-2 flex items-start gap-2">
+            <span class="mt-0.5 text-xs font-bold ${color}">${icon}</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-slate-200">${escapeHtml(r.name)}</div>
+              <div class="text-[11px] text-slate-400 font-mono break-words">${escapeHtml(r.detail)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function destroyChart() {
+      if (state.chartResizeObserver) {
+        state.chartResizeObserver.disconnect();
+        state.chartResizeObserver = null;
+      }
+      if (state.chartInstance) {
+        state.chartInstance.remove();
+        state.chartInstance = null;
+      }
+      els.tvChartContainer.innerHTML = '';
+    }
+
+    function closeStockModal() {
+      els.detailModal.classList.add('hidden');
+      destroyChart();
+    }
+
+    function formatFundamentalBadge(label, val, goodThreshold = null) {
+      if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+        return `<span class="text-slate-500">${escapeHtml(label)}: N/A</span>`;
+      }
+      const n = Number(val);
+      const sign = n > 0 ? '+' : '';
+      let cls = 'text-slate-300';
+      if (n < 0) cls = 'text-rose-400 font-semibold';
+      else if (goodThreshold !== null && n >= goodThreshold) cls = 'text-emerald-300';
+      return `<span class="${cls}">${escapeHtml(label)}: ${sign}${n.toFixed(1)}%</span>`;
+    }
+
+    async function openStockModal(symbol) {
+      const scanItem = (state.scanResult?.watchlist || []).find(x => x.symbol === symbol);
+      const queueItem = getCockpitStockBySymbol(symbol);
+      const item = scanItem || (queueItem ? {
+        symbol: queueItem.symbol,
+        company_name: queueItem.company_name,
+        industry: queueItem.industry,
+        current_price: queueItem.baselinePrice,
+        rs_rating: queueItem.rs_rating || 0,
+        setup_status: queueItem.setup_status,
+        pivot_price: queueItem.pivot_price,
+        pct_from_pivot: queueItem.pct_from_pivot ?? null,
+        stop_loss: queueItem.stop_loss,
+        risk_pct: queueItem.risk_pct ?? null,
+        vol_dry_up_pct: queueItem.baselineVolMult ? queueItem.baselineVolMult * 100 : null,
+        volume_dry_up: queueItem.baselineVolMult ? queueItem.baselineVolMult < 0.75 : false,
+        avg_turnover_20d_cr: 0,
+        layers: {},
+      } : null);
+      if (!item) return;
+
+      const cmpPrice = Number(item.current_price);
+      const pivotNum = Number(item.pivot_price);
+      const stopNum = Number(item.stop_loss);
+      const pctToPivot = (item.pct_from_pivot !== null && item.pct_from_pivot !== undefined)
+        ? Number(item.pct_from_pivot)
+        : (cmpPrice > 0 && pivotNum > 0 ? ((cmpPrice - pivotNum) / pivotNum) * 100 : null);
+      const riskFromPivot = (item.risk_pct !== null && item.risk_pct !== undefined)
+        ? Number(item.risk_pct)
+        : (pivotNum > 0 && stopNum > 0 ? ((pivotNum - stopNum) / pivotNum) * 100 : null);
+      const riskFromCmp = (cmpPrice > 0 && stopNum > 0 && stopNum < cmpPrice)
+        ? ((cmpPrice - stopNum) / cmpPrice) * 100
+        : null;
+
+      els.modalTitle.textContent = `${item.symbol} · ${formatCurrency(item.current_price)}`;
+      els.modalSetupBadge.textContent = setupBadgeLabel(item, false);
+      els.modalSetupBadge.className = `px-2.5 py-0.5 text-xs font-semibold rounded-full border ${setupBadgeClass(item.setup_status)}`;
+      els.modalRsBadge.textContent = `RS ${item.rs_rating || 'N/A'}/99`;
+      els.modalRsBadge.className = `px-2.5 py-0.5 text-xs font-bold rounded-full border ${rsBadgeClass(item.rs_rating || 50)}`;
+
+      if (pctToPivot !== null && Number.isFinite(pctToPivot)) {
+        const sign = pctToPivot > 0 ? '+' : '';
+        els.modalPivotPctBadge.textContent = `${sign}${pctToPivot.toFixed(1)}% to Pivot`;
+        const inZone = pctToPivot >= -3.0 && pctToPivot <= 3.0;
+        els.modalPivotPctBadge.className = `px-2.5 py-0.5 text-xs font-mono font-semibold rounded-full border ${
+          inZone
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+            : (pctToPivot > 5.0 ? 'bg-rose-500/15 text-rose-300 border-rose-500/35' : 'bg-slate-800 text-slate-300 border-slate-700')
+        }`;
+        els.modalPivotPctBadge.classList.remove('hidden');
+      } else {
+        els.modalPivotPctBadge.classList.add('hidden');
+      }
+
+      if (riskFromPivot !== null || riskFromCmp !== null) {
+        const parts = [];
+        if (riskFromPivot !== null) parts.push(`${riskFromPivot.toFixed(1)}% Pivot`);
+        if (riskFromCmp !== null) parts.push(`${riskFromCmp.toFixed(1)}% CMP`);
+        els.modalRiskBadge.textContent = `Risk: ${parts.join(' / ')}`;
+        const refRisk = riskFromPivot ?? riskFromCmp ?? 0;
+        els.modalRiskBadge.className = `px-2.5 py-0.5 text-xs font-mono font-semibold rounded-full border ${
+          refRisk <= 6.0
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+            : (refRisk <= 8.0 ? 'bg-amber-500/15 text-amber-300 border-amber-500/35' : 'bg-rose-500/15 text-rose-300 border-rose-500/35')
+        }`;
+        els.modalRiskBadge.classList.remove('hidden');
+      } else {
+        els.modalRiskBadge.classList.add('hidden');
+      }
+
+      const mcapHtml = item.market_cap_cr !== null && item.market_cap_cr !== undefined
+        ? `<span class="text-slate-300">MCap: ₹${Number(item.market_cap_cr).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr</span>`
+        : '<span class="text-slate-500">MCap: N/A</span>';
+      const roeHtml = formatFundamentalBadge('ROE', item.roe_pct, 15);
+      const salesHtml = formatFundamentalBadge('Sales YoY', item.sales_growth_yoy_pct, 15);
+      const epsHtml = formatFundamentalBadge('EPS YoY', item.eps_growth_yoy_pct, 20);
+      els.modalSubtitle.innerHTML = `${escapeHtml(item.company_name)}${item.industry ? ' · ' + escapeHtml(item.industry) : ''} · ${mcapHtml} · ${roeHtml} · ${salesHtml} · ${epsHtml}`;
+
+      const riskStripVal = (riskFromPivot !== null || riskFromCmp !== null)
+        ? `${riskFromPivot !== null ? riskFromPivot.toFixed(1) + '% Pivot' : 'N/A'} / ${riskFromCmp !== null ? riskFromCmp.toFixed(1) + '% CMP' : 'N/A'}`
+        : 'N/A';
+
+      const stopSrcText = item.stop_source || item.layers?.vcp?.metrics?.stop_source || '';
+      const stopDisplay = stopSrcText
+        ? `${formatCurrency(item.stop_loss)} <span class="block text-[10px] font-normal text-slate-400">${escapeHtml(stopSrcText)}</span>`
+        : formatCurrency(item.stop_loss);
+
+      els.modalLevelsStrip.innerHTML = [
+        ['Pivot Price', formatCurrency(item.pivot_price), 'text-emerald-400'],
+        ['% From Pivot', formatPct(pctToPivot), 'text-slate-100'],
+        ['Suggested Stop', stopDisplay, 'text-rose-400'],
+        ['Risk (Pivot / CMP)', riskStripVal, 'text-amber-300'],
+        ['20D Avg Turnover', item.avg_turnover_20d_cr ? `₹${item.avg_turnover_20d_cr.toFixed(1)} Cr` : 'N/A', 'text-sky-300'],
+      ].map(([label, val, cls]) => `
+        <div class="bg-[#0b0f17] border border-slate-800 rounded-xl px-3 py-2.5">
+          <div class="text-[11px] text-slate-400 uppercase tracking-wider">${label}</div>
+          <div class="font-mono font-semibold text-sm mt-0.5 ${cls}">${val}</div>
+        </div>
+      `).join('');
+
+      const phase1Rules = [
+        ...(item.layers?.sepa_trend?.rules || []),
+        ...(item.layers?.liquidity?.rules || []),
+      ];
+      const phase2Rules = [
+        ...(item.layers?.vcp?.rules || []),
+        ...(item.layers?.fundamentals?.rules || []),
+      ];
+      els.modalPhase1Rules.innerHTML = renderRulesList(phase1Rules);
+      els.modalPhase2Rules.innerHTML = renderRulesList(phase2Rules);
+
+      els.detailModal.classList.remove('hidden');
+      destroyChart();
+      state.lastChartData = null;
+      els.modalVcpSummary.innerHTML = '<span class="text-slate-500">Loading 250D chart &amp; VCP analysis...</span>';
+
+      try {
+        const scanParam = state.scanResult?.scan_id ? `&scan_id=${encodeURIComponent(state.scanResult.scan_id)}` : '';
+        const res = await fetch(`/api/stock/${encodeURIComponent(symbol)}/history?days=250${scanParam}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const hist = await res.json();
+        state.lastChartData = { hist, item };
+        renderLightweightChart(hist, item);
+      } catch (err) {
+        els.tvChartContainer.innerHTML = `<div class="h-full flex items-center justify-center text-sm text-rose-400">Failed to load chart data: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderVcpSummaryStrip(analysis, item, hoverLeg = null) {
+      const stageMeta = {
+        S2: { label: 'Stage 2 Uptrend', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+        S1: { label: 'Stage 1 Basing', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+        S4: { label: 'Stage 4 Decline', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+        NA: { label: 'Stage N/A', cls: 'bg-slate-800 text-slate-400 border-slate-700' },
+      }[analysis.currentStage] || { label: 'Stage N/A', cls: 'bg-slate-800 text-slate-400 border-slate-700' };
+
+      const volPct = item?.vol_dry_up_pct ?? item?.layers?.vcp?.metrics?.vol_dry_up_pct ?? null;
+      let volBadge = '<span class="px-2 py-0.5 rounded-full text-[11px] font-mono border bg-slate-800 text-slate-400 border-slate-700">Vol: N/A</span>';
+      if (volPct !== null && volPct !== undefined && Number.isFinite(Number(volPct))) {
+        const ratio = Number(volPct) / 100;
+        const isDry = ratio < 0.75 || Boolean(item?.volume_dry_up);
+        const vduDelta = Math.round(Number(volPct) - 100);
+        const vduText = vduDelta < 0 ? `VDU ${vduDelta}%` : `+${vduDelta}%`;
+        volBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+          isDry ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+        }">Vol: ${ratio.toFixed(2)}x 50d Med (${vduText})</span>`;
+      }
+
+      const patternType = analysis.patternType || item?.pattern_type || item?.layers?.vcp?.metrics?.pattern_type || 'Consolidation';
+      const patternBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+        patternType === 'Classic VCP'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+          : (patternType === 'Ascending Base' ? 'bg-sky-500/15 text-sky-300 border-sky-500/35' : 'bg-slate-800 text-slate-300 border-slate-700')
+      }">${escapeHtml(patternType)}</span>`;
+
+      const cStatus = item?.contraction_status || item?.layers?.vcp?.metrics?.contraction_status;
+      const contractionWarnBadge = cStatus === 'warning'
+        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-amber-500/15 text-amber-300 border-amber-500/35">⚠ Minor Tick ≤5%</span>'
+        : (cStatus === 'fail'
+          ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-rose-500/15 text-rose-300 border-rose-500/35">Non-Monotonic</span>'
+          : '');
+
+      const growthAccel = item?.growth_acceleration || item?.layers?.fundamentals?.metrics?.growth_acceleration;
+      const accelBadge = (growthAccel && growthAccel !== 'N/A')
+        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+            growthAccel === '2Q+ Accel'
+              ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+              : 'bg-slate-800 text-slate-300 border-slate-700'
+          }">${escapeHtml(growthAccel)}</span>`
+        : '';
+
+      const legsHtml = analysis.vcpLegs.length
+        ? analysis.vcpLegs.map((leg, idx) => `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] border ${
+              hoverLeg && hoverLeg.id === leg.id ? 'border-white/40 bg-slate-800' : 'border-slate-800 bg-slate-900/80'
+            }" style="color:${leg.color}">
+              <span>${escapeHtml(leg.label)}:</span>
+              <span class="font-bold">${leg.spreadPct.toFixed(1)}%</span>
+            </span>${idx < analysis.vcpLegs.length - 1 ? '<span class="text-slate-600">→</span>' : ''}
+          `).join('')
+        : '<span class="text-slate-500">No active-base contractions</span>';
+
+      const hoverDetailHtml = hoverLeg
+        ? `<span class="text-[11px] font-mono text-slate-300">${escapeHtml(hoverLeg.id)}: -${hoverLeg.spreadPct.toFixed(1)}% (${formatCurrency(hoverLeg.high)} → ${formatCurrency(hoverLeg.low)})</span>`
+        : '';
+
+      els.modalVcpSummary.innerHTML = `
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stageMeta.cls}">
+            ${stageMeta.label}${analysis.currentStageDays > 0 ? ` · ${analysis.currentStageDays}d` : ''}
+          </span>
+          ${patternBadge}
+          ${contractionWarnBadge}
+          ${volBadge}
+          ${accelBadge}
+          ${hoverDetailHtml}
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] text-slate-400 mr-1">Active Base Contractions:</span>
+          ${legsHtml}
+        </div>
+      `;
+    }
+
+    function renderLightweightChart(hist, item) {
+      if (typeof LightweightCharts === 'undefined') {
+        els.tvChartContainer.innerHTML = `<div class="h-full flex items-center justify-center text-sm text-amber-300">TradingView Lightweight Charts library unavailable offline.</div>`;
+        return;
+      }
+
+      const analysis = Engine.analyzeChartStagesAndVcp(hist.bars, hist);
+      renderVcpSummaryStrip(analysis, item, null);
+
+      const container = els.tvChartContainer;
+      const chart = LightweightCharts.createChart(container, {
+        width: container.clientWidth || 800,
+        height: 380,
+        layout: { background: { color: '#0b0f17' }, textColor: '#94a3b8' },
+        grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: '#334155' },
+        timeScale: { borderColor: '#334155', timeVisible: false },
+      });
+      state.chartInstance = chart;
+
+      const showOverlay = state.showStageVcpOverlay;
+
+      if (showOverlay && hist.bars.length > 0) {
+        // Subtle full-height Stage 1 (amber) / Stage 2 (emerald) background shading
+        const stageBgSeries = chart.addHistogramSeries({
+          priceScaleId: 'stage_bg',
+          priceLineVisible: false,
+          lastValueVisible: false,
+          base: 0,
+          autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
+        });
+        stageBgSeries.priceScale().applyOptions({
+          visible: false,
+          scaleMargins: { top: 0.0, bottom: 0.0 },
+        });
+        stageBgSeries.setData(hist.bars.map((b, idx) => {
+          const st = analysis.barStages[idx];
+          let color = 'rgba(0,0,0,0)';
+          if (st === 'S2') color = 'rgba(16, 185, 129, 0.07)';
+          else if (st === 'S1') color = 'rgba(251, 191, 36, 0.08)';
+          else if (st === 'S4') color = 'rgba(244, 63, 94, 0.07)';
+          return { time: b.time, value: 1, color };
+        }));
+      }
+
+      const candleSeries = chart.addCandlestickSeries({
+        upColor: '#10b981',
+        downColor: '#f43f5e',
+        borderVisible: false,
+        wickUpColor: '#10b981',
+        wickDownColor: '#f43f5e',
+        priceLineVisible: false, // replaced with neutral grey CMP line below
+      });
+      candleSeries.setData(hist.bars.map(b => ({
+        time: b.time, open: b.open, high: b.high, low: b.low, close: b.close,
+      })));
+
+      const volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+      });
+      volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      volumeSeries.setData(hist.bars.map(b => ({
+        time: b.time,
+        value: b.volume,
+        color: b.close >= b.open ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+      })));
+
+      const addSmaLine = (field, color, title) => {
+        const lineData = hist.bars
+          .filter(b => b[field] !== null && b[field] !== undefined)
+          .map(b => ({ time: b.time, value: b[field] }));
+        if (!lineData.length) return;
+        const series = chart.addLineSeries({
+          color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, title,
+        });
+        series.setData(lineData);
+      };
+
+      addSmaLine('sma_50', '#38bdf8', '50 SMA');
+      addSmaLine('sma_150', '#fbbf24', '150 SMA');
+      addSmaLine('sma_200', '#a78bfa', '200 SMA');
+
+      if (showOverlay && analysis.vcpLegs.length > 0) {
+        // Draw subtle horizontal dashed Active Base Ceiling spanning the active base window
+        if (analysis.baseCeilingPrice && hist.bars.length > 0) {
+          const lastBarTime = hist.bars[hist.bars.length - 1].time;
+          const startCeilingTime = analysis.baseStartDate || analysis.vcpLegs[0].startTime;
+          if (startCeilingTime && startCeilingTime <= lastBarTime) {
+            const ceilingSeries = chart.addLineSeries({
+              color: 'rgba(148, 163, 184, 0.55)',
+              lineWidth: 1,
+              lineStyle: LightweightCharts.LineStyle.Dashed,
+              priceLineVisible: false,
+              lastValueVisible: true,
+              title: `Base Ceiling`,
+              crosshairMarkerVisible: false,
+            });
+            ceilingSeries.setData([
+              { time: startCeilingTime, value: analysis.baseCeilingPrice },
+              { time: lastBarTime, value: analysis.baseCeilingPrice },
+            ]);
+          }
+        }
+
+        // Draw chronological Peak -> Trough VCP contractions ONLY for active base
+        for (const leg of analysis.vcpLegs) {
+          const contractionSlope = chart.addLineSeries({
+            color: leg.color,
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Solid,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+          });
+          contractionSlope.setData([
+            { time: leg.startTime, value: leg.high },
+            { time: leg.endTime, value: leg.low },
+          ]);
+
+          const upper = chart.addLineSeries({
+            color: leg.color,
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+          });
+          upper.setData([
+            { time: leg.startTime, value: leg.high },
+            { time: leg.endTime, value: leg.high },
+          ]);
+
+          const lower = chart.addLineSeries({
+            color: leg.color,
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+          });
+          lower.setData([
+            { time: leg.startTime, value: leg.low },
+            { time: leg.endTime, value: leg.low },
+          ]);
+        }
+
+        // Stagger short T1..Tn tags alternating aboveBar and belowBar, plus highlight Stop Anchor candle
+        const vcpMarkers = analysis.vcpLegs.map((leg, idx) => {
+          const placeAbove = idx % 2 === 0;
+          return {
+            time: placeAbove ? leg.highTime : leg.lowTime,
+            position: placeAbove ? 'aboveBar' : 'belowBar',
+            color: leg.color,
+            shape: placeAbove ? 'arrowDown' : 'arrowUp',
+            text: leg.id,
+          };
+        });
+        const stopMarkers = [];
+        if (analysis.stopAnchorTime) {
+          stopMarkers.push({
+            time: analysis.stopAnchorTime,
+            position: 'belowBar',
+            color: '#f43f5e',
+            shape: 'circle',
+            text: 'Stop Low',
+          });
+        }
+        const allMarkers = [...analysis.stageMarkers, ...vcpMarkers, ...stopMarkers].sort((a, b) =>
+          a.time < b.time ? -1 : a.time > b.time ? 1 : 0
+        );
+        candleSeries.setMarkers(allMarkers);
+
+        chart.subscribeCrosshairMove((param) => {
+          if (!param || !param.time) {
+            renderVcpSummaryStrip(analysis, item, null);
+            return;
+          }
+          const t = String(param.time);
+          const hit = analysis.vcpLegs.find(l => t >= l.startTime && t <= l.endTime) || null;
+          renderVcpSummaryStrip(analysis, item, hit);
+        });
+      }
+
+      const cmpVal = item.current_price ?? (hist.bars.length ? hist.bars[hist.bars.length - 1].close : null);
+      const pivotVal = item.pivot_price ?? hist.pivot_price;
+      const stopVal = item.stop_loss ?? hist.stop_loss;
+      const stopSrcLabel = item.stop_source || hist.stop_source || '';
+
+      if (cmpVal !== null && cmpVal !== undefined) {
+        candleSeries.createPriceLine({
+          price: cmpVal, color: '#9ca3af', lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: true,
+          title: `CMP ₹${Number(cmpVal).toFixed(2)}`,
+        });
+      }
+
+      if (pivotVal !== null && pivotVal !== undefined) {
+        candleSeries.createPriceLine({
+          price: pivotVal, color: '#10b981', lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true,
+          title: `Pivot ₹${Number(pivotVal).toFixed(2)}`,
+        });
+      }
+
+      if (stopVal !== null && stopVal !== undefined) {
+        candleSeries.createPriceLine({
+          price: stopVal, color: '#f43f5e', lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true,
+          title: stopSrcLabel ? `Stop ₹${Number(stopVal).toFixed(2)} (${stopSrcLabel})` : `Stop ₹${Number(stopVal).toFixed(2)}`,
+        });
+      }
+
+      chart.timeScale().fitContent();
+      state.chartResizeObserver = new ResizeObserver(entries => {
+        for (const entry of entries) {
+          if (state.chartInstance && entry.contentRect.width > 0) {
+            state.chartInstance.applyOptions({ width: entry.contentRect.width });
+          }
+        }
+      });
+      state.chartResizeObserver.observe(container);
+    }
+
+    // -------------------------------------------------------------------------
+    // API & Scan Lifecycle
+    // -------------------------------------------------------------------------
+    async function loadLatestWatchlist() {
+      try {
+        const res = await fetch('/api/watchlist/latest');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderScanResult(data);
+      } catch (err) {
+        showAlert(`Unable to load saved watchlist: ${err.message}`, 'error');
+      }
+    }
+
+    async function pollScanStatus(scanId) {
+      try {
+        const res = await fetch(`/api/scan/status/${scanId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const prog = await res.json();
+
+        const total = prog.total_tickers || 0;
+        const done = prog.processed_tickers || 0;
+        let pct = total > 0 ? Math.round((done / total) * 100) : 8;
+        if (prog.stage === 'calculating') pct = Math.max(pct, 88);
+        if (prog.stage === 'evaluating') pct = Math.max(pct, 92);
+        if (prog.stage === 'phase2') pct = Math.max(pct, 96);
+        if (prog.status === 'completed') pct = 100;
+
+        els.progressMessage.textContent = prog.message || 'Scanning...';
+        els.progressCounter.textContent = total > 0 ? `${done}/${total} (${pct}%)` : `${pct}%`;
+        els.progressBar.style.width = `${Math.max(pct, 5)}%`;
+
+        if (prog.status === 'completed') {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          const fullRes = await fetch(`/api/scan/${scanId}`);
+          const fullData = await fullRes.json();
+          setScanningUI(false);
+          renderScanResult(fullData);
+        } else if (prog.status === 'failed') {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          setScanningUI(false);
+          showAlert(prog.error || prog.message || 'Scan failed.', 'error');
+        }
+      } catch (err) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+        setScanningUI(false);
+        showAlert(`Progress check failed: ${err.message}`, 'error');
+      }
+    }
+
+    async function triggerScan() {
+      hideAlert();
+      setScanningUI(true);
+      els.progressMessage.textContent = 'Starting SEPA + VCP + Fundamental scan...';
+      els.progressCounter.textContent = '0%';
+      els.progressBar.style.width = '5%';
+
+      try {
+        const res = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            universe: els.universeSelect.value,
+            liquidity_filter: els.liquidityToggle.checked,
+            min_turnover_cr: 10.0,
+            min_rs_rating: 70,
+          }),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(text || `HTTP ${res.status}`);
+        }
+        const prog = await res.json();
+        if (state.pollTimer) clearInterval(state.pollTimer);
+        state.pollTimer = setInterval(() => pollScanStatus(prog.scan_id), 500);
+        await pollScanStatus(prog.scan_id);
+      } catch (err) {
+        setScanningUI(false);
+        showAlert(`Failed to start scan: ${err.message}`, 'error');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Listeners
+    // -------------------------------------------------------------------------
+    els.viewScreenerBtn.addEventListener('click', () => setActiveView('screener'));
+    els.viewCockpitBtn.addEventListener('click', () => setActiveView('cockpit'));
+
+    els.generateBtn.addEventListener('click', triggerScan);
+
+    els.searchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      renderTable();
+    });
+
+    els.filterVcpOnly.addEventListener('change', (e) => {
+      state.filterVcpOnly = e.target.checked;
+      renderTable();
+    });
+
+    els.filterFundPass.addEventListener('change', (e) => {
+      state.filterFundPass = e.target.checked;
+      els.filterIncludeNa.disabled = !e.target.checked;
+      els.includeNaWrapper.classList.toggle('opacity-60', !e.target.checked);
+      renderTable();
+    });
+
+    els.filterIncludeNa.addEventListener('change', (e) => {
+      state.filterIncludeNa = e.target.checked;
+      renderTable();
+    });
+
+    els.exportCsvBtn.addEventListener('click', () => {
+      if (!state.scanResult?.scan_id) return;
+      window.location.href = `/api/watchlist/${state.scanResult.scan_id}/csv`;
+    });
+
+    document.querySelectorAll('th.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = (key === 'symbol' || key === 'setup_status') ? 'asc' : 'desc';
+        }
+        renderTable();
+      });
+    });
+
+    els.watchlistBody.addEventListener('click', (e) => {
+      const row = e.target.closest('tr[data-symbol]');
+      if (!row) return;
+      openStockModal(row.dataset.symbol);
+    });
+
+    // Cockpit events
+    document.querySelectorAll('.regime-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.regimeId = btn.dataset.regime;
+        localStorage.setItem(STORAGE_KEYS.regime, state.regimeId);
+        renderCockpit();
+      });
+    });
+
+    els.capitalInput.addEventListener('input', (e) => {
+      const parsed = Engine.parseINRInput(e.target.value);
+      if (parsed > 0) {
+        state.accountCapital = parsed;
+        localStorage.setItem(STORAGE_KEYS.capital, String(parsed));
+        renderCockpitCardAndStrip();
+        renderCockpitQueue();
+      }
+    });
+    els.capitalInput.addEventListener('blur', () => {
+      els.capitalInput.value = Engine.formatIndianNumber(state.accountCapital);
+    });
+
+    els.refreshTapeBtn.addEventListener('click', refreshLiveTape);
+
+    function applyCockpitFilterSelection() {
+      const visible = getVisibleCockpitQueue();
+      if (!state.selectedSymbol || !visible.some(x => x.symbol === state.selectedSymbol)) {
+        state.selectedSymbol = visible.length > 0 ? visible[0].symbol : null;
+      }
+      renderCockpit();
+    }
+
+    els.cockpitModeFocusBtn.addEventListener('click', () => {
+      if (state.cockpitMode === 'focus') return;
+      state.cockpitMode = 'focus';
+      applyCockpitFilterSelection();
+    });
+
+    els.cockpitModeAllBtn.addEventListener('click', () => {
+      if (state.cockpitMode === 'all') return;
+      state.cockpitMode = 'all';
+      applyCockpitFilterSelection();
+    });
+
+    els.cockpitHideSkipCheckbox.addEventListener('change', (e) => {
+      state.hideSkipVerdicts = e.target.checked;
+      applyCockpitFilterSelection();
+    });
+
+    els.cockpitQueueList.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('button[data-queue-action]');
+      if (actionBtn) {
+        const action = actionBtn.dataset.queueAction;
+        if (action === 'show-all') {
+          state.cockpitMode = 'all';
+          applyCockpitFilterSelection();
+        } else if (action === 'unhide-skip') {
+          state.hideSkipVerdicts = false;
+          applyCockpitFilterSelection();
+        }
+        return;
+      }
+      const btn = e.target.closest('button[data-cockpit-symbol]');
+      if (!btn) return;
+      state.selectedSymbol = btn.dataset.cockpitSymbol;
+      renderCockpit();
+    });
+
+    els.cockpitChartBtn.addEventListener('click', () => {
+      if (state.selectedSymbol) openStockModal(state.selectedSymbol);
+    });
+
+    els.simPriceSlider.addEventListener('input', (e) => updateSimulatorField('livePrice', e.target.value));
+    els.simPriceInput.addEventListener('input', (e) => updateSimulatorField('livePrice', e.target.value));
+    els.simVolSlider.addEventListener('input', (e) => updateSimulatorField('volumeMultiple', e.target.value));
+    els.simVolInput.addEventListener('input', (e) => updateSimulatorField('volumeMultiple', e.target.value));
+    els.simDcrSlider.addEventListener('input', (e) => updateSimulatorField('dcrPct', e.target.value));
+    els.simDcrInput.addEventListener('input', (e) => updateSimulatorField('dcrPct', e.target.value));
+    els.simStopSlider.addEventListener('input', (e) => updateSimulatorField('hardStop', e.target.value));
+    els.simStopInput.addEventListener('input', (e) => updateSimulatorField('hardStop', e.target.value));
+
+    els.resetSimBtn.addEventListener('click', () => {
+      if (!state.selectedSymbol) return;
+      delete state.simOverrides[state.selectedSymbol];
+      renderCockpit();
+    });
+
+    els.copyTicketBtn.addEventListener('click', async () => {
+      const stock = getCockpitStockBySymbol(state.selectedSymbol);
+      if (!stock) return;
+      const sim = getSimValues(stock);
+      const decision = computeStockDecision(stock);
+      const ticket = Engine.buildOrderTicketText({
+        symbol: stock.symbol,
+        decision,
+        livePrice: sim.livePrice,
+        hardStop: sim.hardStop,
+      });
+
+      try {
+        await navigator.clipboard.writeText(ticket);
+      } catch (_err) {
+        // Fallback clipboard copy
+        const ta = document.createElement('textarea');
+        ta.value = ticket;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      els.copyTicketText.textContent = 'Copied!';
+      setTimeout(() => {
+        els.copyTicketText.textContent = 'Copy Order Ticket';
+      }, 1800);
+    });
+
+    // + Test Custom Modal
+    function closeCustomModal() {
+      els.customTickerModal.classList.add('hidden');
+    }
+
+    els.openCustomModalBtn.addEventListener('click', () => {
+      els.customFetchMsg.textContent = '';
+      state.lastCustomMeta = null;
+      els.customTickerModal.classList.remove('hidden');
+      els.customSymbolInput.focus();
+    });
+    els.closeCustomModalBtn.addEventListener('click', closeCustomModal);
+    els.cancelCustomBtn.addEventListener('click', closeCustomModal);
+    els.customTickerModal.addEventListener('click', (e) => {
+      if (e.target === els.customTickerModal) closeCustomModal();
+    });
+
+    els.customFetchBtn.addEventListener('click', async () => {
+      const sym = els.customSymbolInput.value.trim().toUpperCase().replace(/\.NS$/i, '');
+      if (!sym) return;
+      els.customFetchMsg.textContent = `Fetching ${sym}.NS live quote & VCP levels...`;
+      try {
+        const res = await fetch(`/api/quote/${encodeURIComponent(sym)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const q = await res.json();
+        state.lastCustomMeta = q;
+        els.customPriceInput.value = q.price;
+        els.customPivotInput.value = q.pivot_price ?? q.price;
+        els.customStopInput.value = q.stop_loss ?? Number((q.price * 0.94).toFixed(2));
+        els.customVolInput.value = q.volume_multiple;
+        els.customDcrInput.value = q.dcr_pct;
+        if (q.rs_rating) els.customRsInput.value = q.rs_rating;
+        els.customFetchMsg.textContent = `Loaded ${q.symbol} (${q.company_name}) · ${q.is_intraday ? 'Intraday 5m' : 'Daily fallback'}`;
+      } catch (err) {
+        els.customFetchMsg.textContent = `Could not fetch ${sym}: ${err.message}. You can enter numbers manually.`;
+      }
+    });
+
+    els.applyCustomBtn.addEventListener('click', () => {
+      const sym = els.customSymbolInput.value.trim().toUpperCase().replace(/\.NS$/i, '');
+      const price = Number(els.customPriceInput.value);
+      const pivot = Number(els.customPivotInput.value);
+      const stop = Number(els.customStopInput.value);
+      const vol = Number(els.customVolInput.value) || 1.0;
+      const dcr = Number(els.customDcrInput.value) || 50;
+      const rs = Number(els.customRsInput.value) || 75;
+
+      if (!sym || !(price > 0) || !(pivot > 0) || !(stop > 0)) {
+        els.customFetchMsg.textContent = 'Enter Symbol, Live Price, Pivot, and Stop-Loss (> 0).';
+        return;
+      }
+
+      const meta = state.lastCustomMeta;
+      const customItem = {
+        symbol: sym,
+        company_name: meta?.company_name || `${sym} (Custom)`,
+        industry: meta?.industry || 'Custom Test',
+        rs_rating: rs,
+        sepa_passed: meta?.sepa_passed !== undefined && meta?.sepa_passed !== null ? meta.sepa_passed : true,
+        tight_right_side: meta?.tight_right_side !== undefined && meta?.tight_right_side !== null ? meta.tight_right_side : true,
+        setup_status: meta?.setup_status || 'Actionable',
+        pivot_price: pivot,
+        stop_loss: stop,
+        baselinePrice: price,
+        baselineVolMult: vol,
+        baselineDcr: dcr,
+        tapeSource: meta ? (meta.is_intraday ? 'Live 5m Tape' : 'Daily Fallback') : 'Manual Input',
+        isCustom: true,
+      };
+
+      state.cockpitCustomItems = [customItem, ...state.cockpitCustomItems.filter(x => x.symbol !== sym)];
+      delete state.simOverrides[sym];
+      state.selectedSymbol = sym;
+      closeCustomModal();
+      setActiveView('cockpit');
+    });
+
+    // Detail chart modal close & overlay toggle handlers
+    els.toggleStageVcpOverlay.addEventListener('change', (e) => {
+      state.showStageVcpOverlay = e.target.checked;
+      if (state.lastChartData) {
+        destroyChart();
+        renderLightweightChart(state.lastChartData.hist, state.lastChartData.item);
+      }
+    });
+    els.closeModalBtn.addEventListener('click', closeStockModal);
+    els.detailModal.addEventListener('click', (e) => {
+      if (e.target === els.detailModal) closeStockModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!els.detailModal.classList.contains('hidden')) closeStockModal();
+        if (!els.customTickerModal.classList.contains('hidden')) closeCustomModal();
+      }
+    });
+
+    // Initialize View & Data
+    setActiveView(state.activeView);
+    loadLatestWatchlist();
+  </script>
+</body>
+</html>
